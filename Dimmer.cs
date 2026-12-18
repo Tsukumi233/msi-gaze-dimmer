@@ -14,7 +14,7 @@ internal sealed class Dimmer
     static readonly string Selection = Path.Combine(Folder, "display.txt");
     internal string Selected { get; private set; }
     string restoreId;
-    internal int Target = 15, Delay = 1;
+    internal int Target = 15, Delay = 2;
     internal string State = "启动中";
     internal int Saved = -1, Applied = -1;
     internal bool Paused;
@@ -63,7 +63,7 @@ internal sealed class Dimmer
         Selected = File.Exists(Selection) ? File.ReadAllText(Selection).Trim() : "";
         int a, b;
         string id;
-        if (Pair(Settings, out a, out b, out id) && a >= 1 && a <= 100 && b >= 1 && b <= 120)
+        if (Pair(Settings, out a, out b, out id) && a >= 1 && a <= 100 && b >= 0 && b <= 120)
         {
             Target = a;
             Delay = b;

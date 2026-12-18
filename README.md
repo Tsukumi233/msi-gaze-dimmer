@@ -1,6 +1,6 @@
 # MSI Gaze Dimmer · 微星视线调光
 
-为支持 AI Care 的微星显示器设计的 Windows 11 托盘工具。转头看向别处或离开座位 **1 秒**后，程序通过 DDC/CI 把目标屏幕亮度直接调至 **15%**。看回来时，恢复调暗前的亮度。
+为支持 AI Care 的微星显示器设计的 Windows 11 托盘工具。默认在转头看向别处或离开座位 **2 秒**后，通过 DDC/CI 把目标屏幕亮度直接调至 **15%**。看回来时，恢复调暗前的亮度。
 
 A Windows 11 tray app for MSI monitors with attention sensing and DDC/CI brightness control. Look away to dim, look back to restore. The tray menu is in Simplified Chinese. Launch at sign-in is enabled on first run.
 
@@ -11,7 +11,7 @@ A Windows 11 tray app for MSI monitors with attention sensing and DDC/CI brightn
 1. 把 ZIP 解压到准备长期存放的文件夹，再打开 `MsiGazeDimmer.exe`。请勿直接从压缩包内启动。发布版无需安装 SDK。
 2. 在 Gaming Intelligence 或显示器菜单中，将 AI Care 设为「系统模式」。确认 USB 数据线已连接。
 3. 右键任务栏通知区域的青色眼睛图标，检查「目标显示器」。如果自动识别不到，或有多台候选屏幕，手动选择需要调光的那一台。
-4. 坐在屏幕前转头几秒，再看回来。默认延时 1 秒，目标亮度 15%，均可在右键菜单调整。
+4. 坐在屏幕前转头几秒，再看回来。默认延时 2 秒，目标亮度 15%，均可在右键菜单调整。
 
 **首次运行默认开启「开机自启动」**，仅在当前用户登录 Windows 后生效。右键托盘图标取消勾选即可关闭，重开程序会保留选择。要更新，请先退出旧版，再在原位置替换 EXE。
 
@@ -50,6 +50,7 @@ cd msi-gaze-dimmer
 ### 托盘操作
 
 - **右键青色眼睛图标**，调整亮度和等待时间。找不到图标时请展开任务栏的隐藏图标。
+- **移开视线后等待 → 立即** 在首次收到视线移开或无人信号时就开始调光，不额外等待。传感器报告和显示器响应仍需要少量时间。已有自定义设置会在升级后保留。
 - **双击图标**，暂停或继续。暂停和退出都会尝试恢复亮度。
 - **开机自启动**控制当前用户 `shell:startup` 下的 `MsiGazeDimmer.lnk`。若任务管理器中另行禁用了该启动项，还需在那里重新启用。旧版手动创建的其他名称的快捷方式请自行移除。
 - **退出**可使用托盘菜单的「退出并恢复亮度」，也可以运行 `.\bin\MsiGazeDimmer.exe --stop`。更新程序前先退出旧版。

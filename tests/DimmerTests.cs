@@ -56,19 +56,23 @@ internal static class DimmerTests
         var app = new Dimmer();
         Func<bool> away = () => true;
         app.Observe(false, 0, away);
-        app.Observe(false, 999, away);
-        Check(Panel.Writes.Count == 0, "Wait a full second");
-        app.Observe(false, 1000, () => false);
+        app.Observe(false, 1999, away);
+        Check(app.Delay == 2 && Panel.Writes.Count == 0, "Default waits two full seconds");
+        app.Observe(false, 2000, () => false);
         Check(Panel.Writes.Count == 0, "Cancel if attention returns during the DDC query");
 
         app.Observe(false, 2100, away);
-        app.Observe(false, 3100, away);
-        app.Observe(false, 3600, away);
+        app.Observe(false, 4100, away);
+        Check(Panel.Brightness == 15, "Default dims at two seconds");
+        app.Observe(false, 4200, away);
         Check(Panel.Writes.Count == 1 && Panel.Writes[0] == 15, "One direct write to 15");
-        app.Observe(true, 3800, away);
-        app.Observe(true, 3925, away);
+        app.Observe(true, 4300, away);
+        app.Observe(true, 4425, away);
         Check(Panel.Writes.Count == 2 && Panel.Writes[1] == 70, "Restore the previous value");
 
+        app.Configure(15, 1);
+        app = new Dimmer();
+        Check(app.Delay == 1, "Keep a saved one-second delay after upgrade");
         app.Observe(false, 5000, away);
         app.Observe(true, 5500, away);
         app.Observe(false, 5625, away);
@@ -95,6 +99,18 @@ internal static class DimmerTests
         app.Observe(false, 12000, away);
         Check(Panel.Brightness == 7, "Never brighten an already dark screen");
 
+        app.Configure(15, 0);
+        app = new Dimmer();
+        Check(app.Delay == 0, "Immediate survives restart");
+        Panel.Brightness = 56;
+        int count = Panel.Writes.Count;
+        app.Observe(false, 13000, () => false);
+        Check(Panel.Writes.Count == count, "Immediate still rechecks attention before writing");
+        app.Observe(false, 13125, away);
+        Check(Panel.Brightness == 15 && Panel.Writes.Count == count + 1, "Immediate dims on the first away sample");
+        app.Observe(true, 13250, away);
+        app.Observe(true, 13375, away);
+        Check(Panel.Brightness == 56, "Immediate restores original brightness");
         app.Paused = true;
         app.Reset();
         app.Configure(25, 3);

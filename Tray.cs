@@ -10,7 +10,7 @@ using Microsoft.Win32;
 using Timer = System.Windows.Forms.Timer;
 [assembly:System.Reflection.AssemblyTitle("微星视线调光")]
 [assembly:System.Reflection.AssemblyProduct("MSI Gaze Dimmer")]
-[assembly:System.Reflection.AssemblyVersion("1.2.0.0")]
+[assembly:System.Reflection.AssemblyVersion("1.2.1.0")]
 
 internal sealed class Tray : Form
 {
@@ -102,7 +102,7 @@ internal sealed class Tray : Form
         };
         menu.Items.Add(displays);
         menu.Items.Add(Options(true, new int[] { 5, 10, 15, 20, 25, 30, 40 }));
-        menu.Items.Add(Options(false, new int[] { 1, 2, 3, 5, 8, 10, 15, 30 }));
+        menu.Items.Add(Options(false, new int[] { 0, 1, 2, 3, 5, 8, 10, 15, 30 }));
         menu.Items.Add(new ToolStripSeparator());
         var startup = new ToolStripMenuItem("开机自启动");
         menu.Items.Add(startup);
@@ -150,7 +150,8 @@ internal sealed class Tray : Form
         foreach (int v in values)
         {
             int n = v;
-            var item = new ToolStripMenuItem(n + (brightness ? "%" : " 秒"));
+            string label = brightness ? n + "%" : (n == 0 ? "立即" : n + " 秒");
+            var item = new ToolStripMenuItem(label);
             item.Tag = n;
             item.Click += delegate
             {
