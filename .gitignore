@@ -1,0 +1,10 @@
+/bin/
+/obj/
+*.exe
+*.pdb
+*.log
+*.tmp
+settings.txt
+restore.txt
+.vs/
+*.user
