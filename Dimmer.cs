@@ -11,6 +11,9 @@ internal sealed class Dimmer
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MsiGazeDimmer");
     static readonly string Pending = Path.Combine(Folder, "restore.txt");
     static readonly string Settings = Path.Combine(Folder, "settings.txt");
+    static readonly string Selection = Path.Combine(Folder, "display.txt");
+    internal string Selected { get; private set; }
+    string restoreId;
     internal int Target = 15, Delay = 1;
     internal string State = "启动中";
     internal int Saved = -1, Applied = -1;
@@ -35,18 +38,20 @@ internal sealed class Dimmer
         {
         }
     }
-    static bool Pair(string file, out int a, out int b)
+    static bool Pair(string file, out int a, out int b, out string id)
     {
+        id = "";
         a = b = 0;
         if (!File.Exists(file))
             return false;
         string[] p = File.ReadAllText(file).Trim().Split(' ');
-        return p.Length == 2 && int.TryParse(p[0], out a) && int.TryParse(p[1], out b);
+        if (p.Length == 3) id = p[2];
+        return (p.Length == 2 || p.Length == 3) && int.TryParse(p[0], out a) && int.TryParse(p[1], out b);
     }
-    static void SavePair(string path, int a, int b)
+    static void Write(string path, string text)
     {
         string tmp = path + ".tmp";
-        File.WriteAllText(tmp, a + " " + b);
+        File.WriteAllText(tmp, text);
         if (File.Exists(path))
             File.Replace(tmp, path, null);
         else
@@ -55,22 +60,33 @@ internal sealed class Dimmer
     internal Dimmer()
     {
         Directory.CreateDirectory(Folder);
+        Selected = File.Exists(Selection) ? File.ReadAllText(Selection).Trim() : "";
         int a, b;
-        if (Pair(Settings, out a, out b) && a >= 1 && a <= 100 && b >= 1 && b <= 120)
+        string id;
+        if (Pair(Settings, out a, out b, out id) && a >= 1 && a <= 100 && b >= 1 && b <= 120)
         {
             Target = a;
             Delay = b;
         }
-        if (Pair(Pending, out a, out b) && a <= 100 && a > b && b >= 1)
+        if (Pair(Pending, out a, out b, out id) && a <= 100 && a > b && b >= 1)
         {
+            restoreId = id.Length == 0 ? "legacy" : id;
             Saved = a;
             Applied = b;
             recovery = true;
         }
     }
+    internal bool SelectDisplay(string id)
+    {
+        if (!Restore()) return false;
+        Write(Selection, id);
+        Selected = id;
+        Reset();
+        return true;
+    }
     internal void Configure(int level, int seconds)
     {
-        SavePair(Settings, level, seconds);
+        Write(Settings, level + " " + seconds);
         Target = level;
         Delay = seconds;
         Reset();
@@ -85,7 +101,7 @@ internal sealed class Dimmer
     // Recheck attention after the DDC query, before the single brightness write.
     bool Dim(Func<bool> stillAway)
     {
-        return Panel.WithTarget(delegate(IntPtr h) {
+        return Panel.WithTarget(Selected, delegate(IntPtr h, string id) {
             int value = Panel.Get(h);
             if (value < 0)
                 return false;
@@ -101,7 +117,8 @@ internal sealed class Dimmer
                 State = "已取消调暗";
                 return true;
             }
-            SavePair(Pending, value, Target);
+            Write(Pending, value + " " + Target + " " + id);
+            restoreId = id;
             Saved = value;
             Applied = Target;
             if (!Panel.Set(h, Applied))
@@ -120,7 +137,7 @@ internal sealed class Dimmer
         if (Saved < 0)
             return true;
         recovery = true;
-        bool done = Panel.WithTarget(delegate(IntPtr h) {
+        bool done = Panel.WithTarget(restoreId, delegate(IntPtr h, string id) {
             int now = Panel.Get(h);
             if (now < 0)
                 return false;
@@ -178,8 +195,7 @@ internal sealed class Dimmer
         {
             nextSensor = now + 4000;
             var s = HumanPresenceSensor.GetDefault();
-            if (s != null && s.DeviceId.IndexOf("VID_36EF&PID_0620&Col02", StringComparison.OrdinalIgnoreCase) >= 0 &&
-                s.IsEngagementSupported)
+            if (s != null && s.IsPresenceSupported && s.IsEngagementSupported)
             {
                 sensor = s;
                 lastGood = now;
@@ -234,7 +250,7 @@ internal sealed class Dimmer
         if (sight < 0)
         {
             away = -1;
-            State = "等待微星传感器";
+            State = "等待支持注意力检测的传感器";
             if (Saved >= 0 && now - lastGood > 2000)
                 Restore();
             return;
@@ -268,7 +284,7 @@ internal sealed class Dimmer
         }
         if (now >= retry && !Dim(stillAway))
         {
-            State = "等待显示器响应";
+            State = "请检查目标显示器和 DDC/CI";
             retry = now + 5000;
         }
     }

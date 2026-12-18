@@ -10,10 +10,11 @@ using Microsoft.Win32;
 using Timer = System.Windows.Forms.Timer;
 [assembly:System.Reflection.AssemblyTitle("微星视线调光")]
 [assembly:System.Reflection.AssemblyProduct("MSI Gaze Dimmer")]
-[assembly:System.Reflection.AssemblyVersion("1.1.2.0")]
+[assembly:System.Reflection.AssemblyVersion("1.2.0.0")]
 
 internal sealed class Tray : Form
 {
+    // Keep the existing mutex and stop event so 1.1.x and 1.2.x cannot run together.
     const string Key = @"Local\MsiGazeDimmer-CND4DD3";
     [DllImport("user32.dll")]
     static extern IntPtr RegisterPowerSettingNotification(IntPtr hwnd, ref Guid id, uint flags);
@@ -81,15 +82,48 @@ internal sealed class Tray : Form
             Pause();
         };
         menu.Items.Add(pause);
+        var displays = new ToolStripMenuItem("目标显示器");
+        displays.DropDownItems.Add("正在检测显示器…").Enabled = false;
+        displays.DropDownOpening += delegate {
+            while (displays.DropDownItems.Count > 0)
+            {
+                var old = displays.DropDownItems[0];
+                displays.DropDownItems.RemoveAt(0);
+                old.Dispose();
+            }
+            AddDisplay(displays, "自动识别单台微星显示器", "");
+            Guard(delegate {
+                var targets = Panel.ListTargets();
+                foreach (var target in targets)
+                    AddDisplay(displays, target.Label.Replace("&", "&&"), target.Id);
+                if (DisplayTarget.Pick(targets, device.Selected) == null)
+                    displays.DropDownItems.Add(device.Selected == "" ? "请手动选择目标屏幕" : "已选屏幕未连接").Enabled = false;
+            });
+        };
+        menu.Items.Add(displays);
         menu.Items.Add(Options(true, new int[] { 5, 10, 15, 20, 25, 30, 40 }));
         menu.Items.Add(Options(false, new int[] { 1, 2, 3, 5, 8, 10, 15, 30 }));
         menu.Items.Add(new ToolStripSeparator());
+        var startup = new ToolStripMenuItem("开机自启动");
+        menu.Items.Add(startup);
         menu.Items.Add("退出并恢复亮度", null, delegate { Close(); });
         tray.DoubleClick += delegate
         {
             Pause();
         };
         tray.Visible = true;
+        Action<Exception> startupError = delegate(Exception e) {
+            Dimmer.Log("Startup shortcut: " + e.Message);
+            tray.ShowBalloonTip(4000, "开机自启动设置失败", e.Message, ToolTipIcon.Warning);
+        };
+        try
+        {
+            var shortcut = new StartupShortcut(
+                Environment.GetFolderPath(Environment.SpecialFolder.Startup, Environment.SpecialFolderOption.Create),
+                Dimmer.Folder, Application.ExecutablePath);
+            shortcut.Bind(startup, startupError);
+        }
+        catch (Exception e) { startup.Enabled = false; startupError(e); }
         Guid id = new Guid("6fe69556-704a-47a0-8f24-c28d936fda47");
         subscription = RegisterPowerSettingNotification(Handle, ref id, 0);
         SystemEvents.SessionSwitch += Session;
@@ -97,6 +131,18 @@ internal sealed class Tray : Form
         timer.Tick += Step;
         timer.Start();
         Dimmer.Log("Started. Target=" + device.Target + " delay=" + device.Delay);
+    }
+    void AddDisplay(ToolStripMenuItem menuItem, string label, string id)
+    {
+        var item = new ToolStripMenuItem(label);
+        item.Checked = device.Selected == id;
+        item.Click += delegate {
+            Guard(delegate {
+                if (!device.SelectDisplay(id))
+                    tray.ShowBalloonTip(4000, "暂时无法切换", "请先连接原显示器，以便恢复亮度。", ToolTipIcon.Info);
+            });
+        };
+        menuItem.DropDownItems.Add(item);
     }
     ToolStripMenuItem Options(bool brightness, int[] values)
     {

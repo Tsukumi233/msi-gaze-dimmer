@@ -1,9 +1,11 @@
 using System;
+using System.Collections.Generic;
 using System.Runtime.InteropServices;
+using System.Text;
 using System.Threading;
+using Microsoft.Win32;
 
-// Only use the single active physical monitor on a logical display with MSI's EDID ID.
-// Never send writes to every display or to the first enumerated screen.
+// List unambiguous physical displays. Do not probe brightness until a target is chosen.
 internal static class Panel
 {
 
@@ -63,11 +65,30 @@ internal static class Panel
         return GetVCPFeatureAndVCPFeatureReply(h, 0x10, IntPtr.Zero, out v, out max) && max == 100 ? (int)v : -1;
     }
 
-    internal static bool WithTarget(Func<IntPtr, bool> action)
+    static string Model(string path, string fallback)
     {
-        bool ok = false;
+        string[] parts = path.Split('#');
+        if (parts.Length < 4) return fallback;
+        string key = @"HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Enum\DISPLAY\" +
+                     parts[1] + @"\" + parts[2] + @"\Device Parameters";
+        try
+        {
+            byte[] bytes = Registry.GetValue(key, "EDID", null) as byte[];
+            if (bytes != null && bytes.Length >= 128)
+                for (int offset = 54; offset <= 108; offset += 18)
+                    if (bytes[offset] == 0 && bytes[offset+1] == 0 && bytes[offset+3] == 0xfc)
+                        return Encoding.ASCII.GetString(bytes, offset + 5, 13).Trim('\0',' ','\n','\r');
+        }
+        catch (UnauthorizedAccessException) {}
+        catch (System.Security.SecurityException) {}
+        return fallback + " (" + parts[1] + ")";
+    }
+
+    internal static List<DisplayTarget> ListTargets()
+    {
+        var targets = new List<DisplayTarget>();
         Exception error = null;
-        EnumDisplayMonitors(IntPtr.Zero, IntPtr.Zero, delegate(IntPtr monitor, IntPtr dc, IntPtr rect, IntPtr data) {
+        bool completed = EnumDisplayMonitors(IntPtr.Zero, IntPtr.Zero, delegate(IntPtr monitor, IntPtr dc, IntPtr rect, IntPtr data) {
             try
             {
                 MI info = new MI();
@@ -77,29 +98,22 @@ internal static class Panel
                 DD d = new DD();
                 d.cb = Marshal.SizeOf(d);
                 int active = 0;
-                bool match = false;
-                for (int i = 0; EnumDisplayDevices(info.dev, i, ref d, 0); i++)
+                string path = null, description = null;
+                // EDD_GET_DEVICE_INTERFACE_NAME gives a connection-specific interface path.
+                for (int i = 0; EnumDisplayDevices(info.dev, i, ref d, 1); i++)
                 {
                     if ((d.flags & 1) == 0)
                         continue;
                     active++;
-                    if (d.ID.StartsWith(@"MONITOR\CND4DD3\", StringComparison.OrdinalIgnoreCase))
-                        match = true;
+                    path = d.ID;
+                    description = d.Desc;
                 }
                 uint count;
-                if (active != 1 || !match || !GetNumberOfPhysicalMonitorsFromHMONITOR(monitor, out count) || count != 1)
+                if (active != 1 || String.IsNullOrEmpty(path) ||
+                    !GetNumberOfPhysicalMonitorsFromHMONITOR(monitor, out count) || count != 1)
                     return true;
-                PM[] arr = new PM[1];
-                if (!GetPhysicalMonitorsFromHMONITOR(monitor, 1, arr))
-                    return true;
-                try
-                {
-                    ok = action(arr[0].h);
-                }
-                finally
-                {
-                    DestroyPhysicalMonitor(arr[0].h);
-                }
+                targets.Add(new DisplayTarget(monitor, path, Model(path, description), info.dev.Replace(@"\\.\", "")));
+                return true;
             }
             catch (Exception e)
             {
@@ -109,7 +123,18 @@ internal static class Panel
         }, IntPtr.Zero);
         if (error != null)
             throw error;
-        return ok;
+        if (!completed) targets.Clear();
+        return targets;
+    }
+
+    internal static bool WithTarget(string id, Func<IntPtr, string, bool> action)
+    {
+        DisplayTarget target = DisplayTarget.Pick(ListTargets(), id);
+        if (target == null) return false;
+        PM[] arr = new PM[1];
+        if (!GetPhysicalMonitorsFromHMONITOR(target.Monitor, 1, arr)) return false;
+        try { return action(arr[0].h, target.Id); }
+        finally { DestroyPhysicalMonitor(arr[0].h); }
     }
     internal static int Get(IntPtr h)
     {
